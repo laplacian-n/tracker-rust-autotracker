@@ -325,6 +325,7 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 	private JMenuItem view_notesItem;
 	private JMenuItem view_dataBuilderItem;
 	private JMenuItem view_dataToolItem;
+	private JMenuItem view_labPlotItem; // patched: Lab Plot...
 	private JMenuItem[] tabItems;
 	// help menu
 	private JMenu helpMenu;
@@ -1237,6 +1238,9 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 					builder.setVisible(true);
 				}
 		});
+		// patched: lab results with error bars and theory curves
+		view_labPlotItem = new JMenuItem("Lab Plot..."); //$NON-NLS-1$
+		view_labPlotItem.addActionListener((e) -> LabPlot.show(frame));
 		// dataTool item
 		s = TrackerRes.getString("TMenuBar.MenuItem.DatasetTool"); //$NON-NLS-1$
 		s += " (" + TrackerRes.getString("TableTrackView.Popup.MenuItem.Analyze") + ")"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
@@ -2588,6 +2592,7 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 				if (panel.isEnabled("data.tool")) //$NON-NLS-1$
 					
 					viewMenu.add(view_dataToolItem);
+				viewMenu.add(view_labPlotItem); // patched
 			}
 			tabItems = new JMenuItem[frame.getTabCount()];
 			for (int i = 0; i < tabItems.length; i++) {
