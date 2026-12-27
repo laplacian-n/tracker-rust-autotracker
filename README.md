@@ -14,6 +14,29 @@ On IMG_4122.mp4 (1080×1920 H.264, template ~155×155 px, search ~180×180 px, E
 20%, Look-Ahead, Fast): stock Tracker needs about a second per frame; this build
 tracks at **~185 frames per second**.
 
+## Download and start
+
+You do not need the original Tracker, Java or anything else.
+
+| | Download from [the latest release](https://github.com/laplacian-n/tracker-rust-autotracker/releases/latest) | Install |
+|---|---|---|
+| **Windows** 10/11 (64-bit) | `Tracker-Rust-Setup-<version>.exe` | Double-click it. If Windows shows "Windows protected your PC", choose *More info → Run anyway* (the installer is not code-signed). |
+| **macOS** (Intel, M1 and later) | `Tracker-Rust-<version>-macOS.dmg` | Open it and drag Tracker-Rust onto Applications. The first start is blocked (not signed by Apple): use System Settings → Privacy & Security → *Open Anyway*. |
+
+First measurement:
+
+1. **File → Open** your video. For slow motion set **Video → Clip Settings → Frame rate** to
+   the rate it was filmed at (e.g. 240), or all speeds come out too small.
+2. **Calibrate:** Coordinate System → *Calibrate from Pattern...* with a
+   [printed checkerboard](docs/calibration), or Track → New → Calibration Tools → Calibration
+   Stick on something of known length.
+3. **Track:**
+   - a ball or marker: Track → New → Point Mass, Ctrl+Shift+click it, tick **Fast**, press *Search*;
+   - a rod, book cover or other straight edge that turns: Track → *Track Edge...*
+4. **Read off** position, speed, angle (θ) and angular speed (ω) in the plot and table on the
+   right: click an axis label to choose the quantity.
+5. **Report:** View → *Lab Plot...* draws your data with error bars and theory curves.
+
 ## Demo
 
 Same video, same template and settings, about 5 seconds of screen recording each:
@@ -186,6 +209,37 @@ The Perspective filter's bilinear interpolation is also fixed: stock Tracker 6.3
 up the right and lower neighbour pixels (`PerspectiveFilter.getColor`), which shifts
 corrected images by up to half a pixel.
 
+### Tracking a turning edge (book cover, rod, pendulum arm)
+
+A tiny end point is hard to autotrack: it turns, blurs and passes things of its own
+colour. If the point sits on a straight edge that turns about a pivot, track the edge:
+
+1. Set the first frame, then **Track → Track Edge...**. A tape measure appears.
+2. Drag its ringed end onto the pivot and the other end onto the far end of the edge.
+3. Press **Track**. It stops when the edge can no longer be seen; correct the tape there and
+   press Track again to go on.
+
+The tape then follows the edge (angle on every frame) and the far end is marked as a point
+mass. With the axes' origin at the pivot (default) its θ and ω columns are the edge's angle
+and angular velocity. *Copy Table* gives frame, time, angle and the angle's error. Use the
+point mass or the table for fits: on frames without the edge the tape keeps its last angle.
+
+`media/core/EdgeTracker.java` finds the angle at which the brightness across the line,
+averaged along it, looks most like the edge (dark line, bright line or a border between two
+shades), then fits a straight line to the edge's position at every pixel of its length.
+While the edge is seen well its other looks are learnt too, so it is kept when its background
+changes (a cover before a bright wall, then above its own shadow).
+Only differences across the line count, so lamp flicker hardly matters. On rendered frames
+with noise, flicker and clutter (`java/bench/EdgeCheck`): within 0.13° at up to 9° per frame.
+
+### Frames of phone videos
+
+Stock Tracker 6.3.5 numbers frames in the order they are stored. In some H.264 videos with
+B-frames the picture shown is then two frames late, and jumping to a frame just after a key
+frame shows a picture from before the jump. This build finds such frames by their display
+time instead, with Fast on or off (`tracker.xuggle.exact`). Points marked on such a video
+with an earlier version lie up to two frames late: track them again.
+
 ## Build
 
 Requirements: Rust (stable, `x86_64-pc-windows-gnu` or `-msvc`), JDK 17+ (looked for in
@@ -204,7 +258,7 @@ and makes `tracker-native\tracker-native.jar` = tracker.jar + the patched classe
 Installer:
 
 ```
-powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 1.1.0
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 1.3.1
 ```
 
 Copies the OpenJDK runtime and Xuggle from the installed Tracker into `installer\runtime`
@@ -216,7 +270,7 @@ one zip in `installer\build\Tracker-Rust-Setup-<version>.exe`.
 macOS (on a Mac with Xcode command line tools, Rust and a JDK 17+; or let the workflow do it):
 
 ```
-VERSION=1.2.0 packaging/macos/build-macos.sh
+VERSION=1.3.1 packaging/macos/build-macos.sh
 ```
 
 Downloads and checks (SHA-256) Tracker 6.3.5's `tracker.jar` and Xuggle from the Open
@@ -254,6 +308,7 @@ acceleration), `TM_REFINE_PAR=1` (row-band parallel refine).
 | `tracker.fastpaint.profile` | `true` | per-event timing breakdown in the perf log |
 | `tracker.native.perf` | `true` | the perf log itself |
 | `tracker.native.dialog` | `true` | open/save with the Windows (File Explorer) dialog; `false` = Tracker's Swing chooser |
+| `tracker.xuggle.exact` | `true` | find frames of videos with reordered pictures by display time; `false` = stock lookup |
 
 Environment: `TM_NO_AVX2=1` makes the Rust matcher behave as on a CPU without AVX2 (as an
 Intel build under Rosetta 2 on Apple silicon): it then uses the FFT and plain paths.
@@ -303,6 +358,8 @@ with an evolving template, 299 frames).
   `tmnative/src/filedialog.rs` is its native side
 - `tmnative/src/checker.rs`, `media/core/PatternGeometry`, `cabrillo/tracker/PatternCalibration` (and the
   menu item in `TMenuBar`) — calibration from a printed checkerboard; `docs/calibration` — printable boards
+- `cabrillo/tracker/LabPlot` — View → Lab Plot: means with S.D. error bars, theory curves, PNG export
+- `media/core/EdgeTracker`, `cabrillo/tracker/EdgeTracking` — Track Edge; checks: `java/bench/EdgeCheck`, `EdgeUiCheck`
 - `installer/` — launcher, setup and uninstaller (C#), `build-installer.ps1`
 
 ## License and credits

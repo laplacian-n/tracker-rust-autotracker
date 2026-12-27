@@ -294,6 +294,7 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 	private JMenuItem track_newTapeItem;
 	private JMenuItem track_newCircleFitterItem;
 	private JCheckBoxMenuItem track_axesVisibleItem;
+	private JMenuItem track_edgeItem; // patched: Track Edge...
 	private JMenuItem track_newAnalyticParticleItem;
 	private JMenu track_newDynamicParticleMenu;
 	private JMenuItem track_newDynamicParticleCartesianItem;
@@ -1117,6 +1118,10 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 
 		// axes visible item
 		track_axesVisibleItem = new JCheckBoxMenuItem(actions.get("axesVisible")); //$NON-NLS-1$
+
+		// patched: follow a turning straight edge
+		track_edgeItem = new JMenuItem("Track Edge..."); //$NON-NLS-1$
+		track_edgeItem.addActionListener((e) -> EdgeTracking.show(panel()));
 
 		// model particles
 		track_newAnalyticParticleItem = new JMenuItem(TrackerRes.getString("AnalyticParticle.Name")); //$NON-NLS-1$
@@ -2276,6 +2281,8 @@ public class TMenuBar extends TFrame.DeactivatingMenuBar implements Disposable, 
 			enabledNewTrackCount = refreshTracksCreateMenu(track_createMenu, enabledNewTrackCount, false);
 			if (track_createMenu.getItemCount() > 0)
 				trackMenu.add(track_createMenu);
+			trackMenu.add(track_edgeItem); // patched
+			track_edgeItem.setEnabled(panel().getVideo() != null);
 			if (hasTracks && panel().isEnabled("new.clone")) //$NON-NLS-1$
 				trackMenu.add(track_cloneMenu);
 

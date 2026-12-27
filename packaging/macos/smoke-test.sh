@@ -50,6 +50,10 @@ rows=$(grep -cE "\| +54 9x6" "$WORK/pattern.txt")
 [ "$rows" = 7 ]
 check $? "all 54 corners found in all 7 views"
 
+echo "== 2b. turning edge"
+"$JAVA" -cp "$CP" EdgeCheck
+check $? "Track Edge within 0.25 degrees on every rendered frame"
+
 echo "== 3. video"
 "$JAVA" -cp "$CP" MakeVideo "$WORK/test.mp4" 120 2>&1 | grep -v SLF4J
 for mode in true false; do

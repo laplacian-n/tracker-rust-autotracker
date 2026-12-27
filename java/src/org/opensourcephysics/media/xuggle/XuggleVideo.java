@@ -125,6 +125,7 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 	// all of the following used during loading only
 	private ArrayList<Long> packetTSList;
 	private ArrayList<Long> keyTSList;
+	private ArrayList<Long> packetPtsList; // patched: see exactFrames
 	private ArrayList<BufferedImage> imageList;
 	private int index = 0;
 	private long keyTimeStamp = Long.MIN_VALUE;
@@ -229,6 +230,7 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 		}
 		packetTSList = new ArrayList<Long>();
 		keyTSList = new ArrayList<Long>();
+		packetPtsList = new ArrayList<Long>();
 		frameTimes = new ArrayList<Double>();
 		firePropertyChange(PROPERTY_VIDEO_PROGRESS, fileName, 0);
 		firstDisplayPacket = 0;
@@ -266,6 +268,7 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 		}
 		packetTimeStamps = packetTSList.toArray(new Long[packetCount]);
 		keyTimeStamps = keyTSList.toArray(new Long[packetCount]);
+		setUpExactFrames(); // patched
 		// no longer need packetTSList and keyTSList
 		packetTSList = null;
 		keyTSList = null;
@@ -292,9 +295,14 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 //			setImage(imageCache[firstDisplayPacket]);
 
 		fullyLoaded = true;
-		seekToStart();	
-		loadPictureFromNextPacket();
-		BufferedImage img = getImage(0);
+		BufferedImage img = null;
+		if (framePts != null && ((img = loadExactPicture(frameCount - 1)) == null || (img = loadExactPicture(0)) == null))
+			framePts = null; // patched: not decodable that way, use the stock lookup
+		if (img == null) {
+			seekToStart();	
+			loadPictureFromNextPacket();
+			img = getImage(0);
+		}
 		firePropertyChange(PROPERTY_VIDEO_PROGRESS, path, null);
 		if (img == null) {
 			dispose();
@@ -366,6 +374,7 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 
 				packetTSList.add(dts);
 				keyTSList.add(keyTimeStamp);
+				packetPtsList.add(packet.getPts());
 				if (keyTS0 == Long.MIN_VALUE)
 					keyTS0 = dts;
 				frameTimes.add((dts - keyTS0) * timebase);
@@ -908,6 +917,126 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 		return (picture.isComplete() ? getBufferedImage() : null);
 	}
 
+	// ---------------------------------------------------------------- patched: exact frames
+
+	/**
+	 * Stock Tracker numbers frames by packet (decode order) and shows whatever
+	 * picture the decoder returns with that packet. In videos with reordered
+	 * pictures (H.264 / HEVC B-frames, as phones record) the decoder returns
+	 * pictures some frames late, so the image shown is not the frame asked for,
+	 * and jumping to a frame near a key frame shows a picture left over from before
+	 * the jump. For such videos frame n is found here by time stamp instead: the
+	 * n-th picture in display order. Null for other videos (stock lookup).
+	 * Off with -Dtracker.xuggle.exact=false.
+	 */
+	private long[] framePts; // display times of the frames, microseconds, ascending
+	private long[] keyPts, keyDts; // key packets: display time (microseconds), decode time stamp
+	private int exactIndex = -1; // frame now in picture, -1 if none
+	private boolean exactDrained; // decoder has been flushed at the end of the file
+
+	private void setUpExactFrames() {
+		ArrayList<Long> pts = packetPtsList;
+		packetPtsList = null;
+		if ("false".equalsIgnoreCase(System.getProperty("tracker.xuggle.exact")) || cacheMax > 0 || pts == null //$NON-NLS-1$ //$NON-NLS-2$
+				|| pts.size() != packetCount)
+			return;
+		boolean reordered = false;
+		long[] us = new long[packetCount];
+		ArrayList<Integer> keys = new ArrayList<>();
+		for (int i = 0; i < packetCount; i++) {
+			long t = pts.get(i);
+			if (t == Long.MIN_VALUE)
+				return; // no display time stamps
+			us[i] = Math.round(t * timebase * 1e6);
+			reordered |= i > 0 && us[i] < us[i - 1];
+			if (keyTimeStamps[i].equals(packetTimeStamps[i]))
+				keys.add(i);
+		}
+		if (!reordered)
+			return;
+		long[] sorted = us.clone();
+		java.util.Arrays.sort(sorted);
+		for (int i = 1; i < packetCount; i++)
+			if (sorted[i] == sorted[i - 1])
+				return; // ambiguous
+		keyPts = new long[keys.size()];
+		keyDts = new long[keys.size()];
+		for (int k = 0; k < keyPts.length; k++) {
+			keyPts[k] = us[keys.get(k)];
+			keyDts[k] = packetTimeStamps[keys.get(k)];
+		}
+		framePts = sorted;
+		firstDisplayPacket = 0;
+		// frame times are display times, in seconds
+		frameTimes.clear();
+		for (long t : sorted)
+			frameTimes.add((t - sorted[0]) / 1e6);
+	}
+
+	/** the frame whose display time is nearest to us */
+	private int exactFrameAt(long us) {
+		int i = java.util.Arrays.binarySearch(framePts, us);
+		if (i >= 0)
+			return i;
+		i = -i - 1;
+		if (i == framePts.length || i > 0 && us - framePts[i - 1] < framePts[i] - us)
+			i--;
+		return i;
+	}
+
+	/** Decodes frame n, on from the current picture when possible, else from the key frame before it. */
+	private BufferedImage loadExactPicture(int n) {
+		if (exactIndex == n && picture.isComplete())
+			return getBufferedImage();
+		int k = keyPts.length - 1;
+		while (k > 0 && keyPts[k] > framePts[n])
+			k--;
+		boolean onward = exactIndex >= 0 && exactIndex < n && !exactDrained && packet.getTimeStamp() >= keyDts[k];
+		if (!onward) {
+			exactIndex = -1;
+			// a fresh decoder: a seek alone leaves pictures from before it in the old one
+			videoDecoder.close();
+			videoDecoder.delete();
+			videoDecoder = container.getStream(streamIndex).getStreamCoder();
+			if (videoDecoder.open() < 0)
+				return null;
+			exactDrained = false;
+			if (k == 0 || container.seekKeyFrame(streamIndex, keyDts[k], keyDts[k], keyDts[k],
+					IContainer.SEEK_FLAG_BACKWARDS) < 0)
+				seekToStart();
+		}
+		while (true) {
+			boolean eof = exactDrained;
+			while (!eof) {
+				eof = container.readNextPacket(packet) < 0;
+				if (eof || isCurrentStream())
+					break;
+			}
+			if (eof && !exactDrained) {
+				// empty packets fetch the pictures still held by the decoder
+				packet.delete();
+				packet = IPacket.make();
+				exactDrained = true;
+			}
+			int offset = 0, size = packet.getSize();
+			boolean any = false;
+			do {
+				int bytes = videoDecoder.decodeVideo(picture, packet, offset);
+				if (bytes < 0)
+					break;
+				offset += bytes;
+				if (picture.isComplete()) {
+					any = true;
+					exactIndex = exactFrameAt(picture.getTimeStamp());
+					if (exactIndex >= n)
+						return getBufferedImage(); // n, or the next one there is if n is damaged
+				}
+			} while (offset < size);
+			if (eof && !any)
+				return null;
+		}
+	}
+
 	private int frameNumberToContainerIndex(int n) {
 		return (n + firstDisplayPacket) % packetCount;
 	}
@@ -951,7 +1080,7 @@ public class XuggleVideo extends MovieVideo implements SmoothPlayable, Increment
 			}
 			stopPrefetch();
 		}
-		bi = loadPictureForFrame(frameNumber);
+		bi = framePts != null ? loadExactPicture(frameNumber) : loadPictureForFrame(frameNumber);
 		boolean sequential = (frameNumber == lastRequested + 1);
 		lastRequested = frameNumber;
 		if (PREFETCH && org.opensourcephysics.media.core.Patch.ON && sequential && bi != null && fullyLoaded && picture.isComplete()

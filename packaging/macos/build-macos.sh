@@ -2,7 +2,7 @@
 # Builds build/macos/Tracker-Rust-<version>-macOS.dmg on a Mac (Apple silicon or
 # Intel) with Xcode command line tools, Rust and a JDK 17+:
 #
-#   VERSION=1.2.0 packaging/macos/build-macos.sh
+#   VERSION=1.3.1 packaging/macos/build-macos.sh
 #
 # The app is Intel (x86_64) code because Tracker's video library, Xuggle, exists
 # only for Intel Macs; on Apple silicon it runs through Rosetta 2. Downloads (and
@@ -57,7 +57,7 @@ cp "$DEPS/tracker.jar" "$OUT/tracker-native.jar"
 jar uf "$OUT/tracker-native.jar" -C "$OUT/classes" .
 # test programs (used by smoke-test.sh, not part of the app)
 javac --release 17 -nowarn -encoding UTF-8 -cp "$OUT/classes:$CP" -d "$OUT/bench" \
-	"$ROOT/java/bench/Bench.java" "$ROOT/java/bench/PatternCheck.java" "$ROOT/java/bench/MakeVideo.java" \
+	"$ROOT/java/bench/Bench.java" "$ROOT/java/bench/PatternCheck.java" "$ROOT/java/bench/MakeVideo.java" "$ROOT/java/bench/EdgeCheck.java" \
 	"$ROOT/java/bench/org/opensourcephysics/media/xuggle/PrefetchCheck.java"
 
 echo "== Tracker-Rust.app"

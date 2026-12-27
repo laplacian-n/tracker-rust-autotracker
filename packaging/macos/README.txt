@@ -20,6 +20,16 @@ Use
   Tracker runs its original code. Coordinate System > Calibrate from Pattern calibrates
   from a printed checkerboard (boards in docs/calibration of the source repository).
 
+First measurement
+  1. File > Open your video. Slow motion: set Video > Clip Settings > Frame rate to the
+     rate it was filmed at (e.g. 240).
+  2. Calibrate: Coordinate System > Calibrate from Pattern (printed checkerboard, see the
+     web page), or a Calibration Stick on something of known length.
+  3. Track a ball or marker: Track > New > Point Mass, Control+Shift+click it, tick "Fast",
+     press Search. A turning straight edge: Track > Track Edge.
+  4. Plots and table are on the right; click an axis label to choose the quantity.
+     View > Lab Plot draws data with error bars and theory curves.
+
 Memory
   Half of the physical RAM (1-16 GB). To change it, start from Terminal with
   TRACKER_MEMORY_MB=4096 /Applications/Tracker-Rust.app/Contents/MacOS/Tracker-Rust
